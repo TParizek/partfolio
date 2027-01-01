@@ -1,0 +1,16 @@
+# Generated or local state; everything else in a workshop is worth keeping in Git.
+.web/
+.gallery/
+/index.html
+.DS_Store
+__pycache__/
+*.pyc
+*.log
+*.blend1
+groups/*/builds/
+groups/*/exports/
+# Keep each run's report, review and frozen inputs; drop its heavy exports and renders.
+projects/*/runs/*/*
+!projects/*/runs/*/report.json
+!projects/*/runs/*/review.md
+!projects/*/runs/*/inputs/

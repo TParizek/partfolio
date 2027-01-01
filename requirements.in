@@ -1,0 +1,8 @@
+# Direct dependencies. Regenerate the lock with:
+#   uv pip compile --generate-hashes --python-version 3.14 --python-platform aarch64-apple-darwin requirements.in -o requirements.lock.txt
+cadquery==2.8.0
+cadquery-ocp==7.9.3.1.1
+numpy==2.5.4
+trimesh==5.1.1
+pillow==12.3.0
+scipy==1.18.1

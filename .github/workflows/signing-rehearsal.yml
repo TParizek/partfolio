@@ -1,0 +1,30 @@
+name: Signing rehearsal
+
+# Builds, signs and notarizes the Mac app without releasing anything, to prove the signing secrets work.
+on: workflow_dispatch
+
+permissions:
+  contents: read
+
+jobs:
+  rehearse:
+    runs-on: macos-latest
+    environment: release
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Build, sign and notarize the Mac app
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: macos/release.sh
+      - uses: actions/upload-artifact@v7
+        with:
+          name: Partfolio-signed
+          path: macos/build/*.zip
+          retention-days: 3

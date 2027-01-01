@@ -1,0 +1,64 @@
+name: Release
+
+on:
+  push:
+    tags: ['v[0-9]+.[0-9]+.[0-9]+']
+
+permissions:
+  contents: write
+
+concurrency: release
+
+jobs:
+  release:
+    runs-on: macos-latest
+    # The signing secrets live in this environment, which can require an approval for every run.
+    environment: release
+    env:
+      TAP: TParizek/homebrew-partfolio
+    steps:
+      - uses: actions/checkout@v7
+      - uses: actions/setup-python@v7
+        with:
+          python-version: '3.14'
+      - name: Check that the tag matches the app version
+        run: test "v$(./partfolio --version)" = "$GITHUB_REF_NAME"
+      - name: Test
+        run: |
+          BLENDER=/usr/bin/true ./partfolio setup
+          ./partfolio self-test
+      - name: Build, sign and notarize the Mac app
+        env:
+          MACOS_CERTIFICATE_P12: ${{ secrets.MACOS_CERTIFICATE_P12 }}
+          MACOS_CERTIFICATE_PASSWORD: ${{ secrets.MACOS_CERTIFICATE_PASSWORD }}
+          NOTARY_KEY_P8: ${{ secrets.NOTARY_KEY_P8 }}
+          NOTARY_KEY_ID: ${{ secrets.NOTARY_KEY_ID }}
+          NOTARY_ISSUER_ID: ${{ secrets.NOTARY_ISSUER_ID }}
+        run: macos/release.sh
+      - name: Publish the GitHub release
+        env:
+          GH_TOKEN: ${{ github.token }}
+        run: |
+          # The release notes are this version's section of CHANGELOG.md, which the app also shows when it offers the update.
+          awk -v heading="## ${GITHUB_REF_NAME#v}" '$0 == heading {found = 1; next} /^## / {found = 0} found' CHANGELOG.md > "$RUNNER_TEMP/notes.md"
+          grep -q . "$RUNNER_TEMP/notes.md"
+          gh release create "$GITHUB_REF_NAME" "macos/build/Partfolio-${GITHUB_REF_NAME#v}.zip" --verify-tag --notes-file "$RUNNER_TEMP/notes.md"
+      - name: Update the Homebrew formula and cask
+        env:
+          TAP_DEPLOY_KEY: ${{ secrets.TAP_DEPLOY_KEY }}
+        run: |
+          set -euo pipefail
+          url="https://github.com/$GITHUB_REPOSITORY/archive/refs/tags/$GITHUB_REF_NAME.tar.gz"
+          sha=$(curl --fail --silent --show-error --location "$url" | shasum -a 256 | cut -d' ' -f1)
+          app_sha=$(shasum -a 256 "macos/build/Partfolio-${GITHUB_REF_NAME#v}.zip" | cut -d' ' -f1)
+          install -m 600 /dev/null "$RUNNER_TEMP/tap_key"
+          printf '%s\n' "$TAP_DEPLOY_KEY" > "$RUNNER_TEMP/tap_key"
+          export GIT_SSH_COMMAND="ssh -i $RUNNER_TEMP/tap_key -o IdentitiesOnly=yes -o StrictHostKeyChecking=accept-new"
+          git clone --depth 1 "git@github.com:$TAP.git" "$RUNNER_TEMP/tap"
+          cd "$RUNNER_TEMP/tap"
+          sed -i '' -E "s|^  url \".*\"|  url \"$url\"|; s|^  sha256 \".*\"|  sha256 \"$sha\"|" Formula/partfolio.rb
+          sed -i '' -E "s|^  version \".*\"|  version \"${GITHUB_REF_NAME#v}\"|; s|^  sha256 \".*\"|  sha256 \"$app_sha\"|" Casks/partfolio.rb
+          git diff --quiet && exit 0
+          git -c user.name="github-actions[bot]" -c user.email="41898282+github-actions[bot]@users.noreply.github.com" \
+            commit --all --message "partfolio ${GITHUB_REF_NAME#v}"
+          git push

@@ -1,0 +1,45 @@
+#!/bin/sh
+# Partfolio command. Works from any directory; the workshop folder comes from PARTFOLIO_HOME or `partfolio init`.
+set -eu
+SELF=$0
+while [ -L "$SELF" ]; do
+    LINK=$(readlink "$SELF")
+    case $LINK in /*) SELF=$LINK ;; *) SELF=$(dirname -- "$SELF")/$LINK ;; esac
+done
+APP=$(CDPATH= cd -- "$(dirname -- "$SELF")" && pwd)
+VENV=${PARTFOLIO_VENV:-$HOME/.local/share/partfolio/venv}
+# Homebrew's Python 3.14 when it is there: the pinned packages are built for it.
+BREW_PYTHON=/opt/homebrew/opt/python@3.14/bin/python3.14
+if [ -n "${PARTFOLIO_BASE_PYTHON:-}" ]; then BASE=$PARTFOLIO_BASE_PYTHON; elif [ -x "$BREW_PYTHON" ]; then BASE=$BREW_PYTHON; else BASE=python3; fi
+# Inside Partfolio.app nothing may be written next to the code, or the app's signature breaks.
+export PYTHONDONTWRITEBYTECODE=1
+if [ "${1:-}" = needs-setup ]; then
+    # For the Mac app: succeeds when `setup` has not installed this version's pinned packages.
+    ! cmp -s "$APP/requirements.lock.txt" "$VENV/partfolio.lock"
+    exit
+fi
+if [ "${1:-}" = setup ]; then
+    "$BASE" -m venv "$VENV"
+    "$VENV/bin/python" -m pip install --require-hashes -r "$APP/requirements.lock.txt"
+    cp "$APP/requirements.lock.txt" "$VENV/partfolio.lock"
+    exec "$0" doctor
+fi
+if [ -n "${PARTFOLIO_PYTHON:-}" ]; then
+    PYTHON=$PARTFOLIO_PYTHON
+elif [ -x "$VENV/bin/python" ]; then
+    PYTHON=$VENV/bin/python
+else
+    PYTHON=$BASE
+fi
+exec "$PYTHON" -c '
+import sys
+sys.path.insert(0, sys.argv.pop(1))
+sys.argv[0] = "partfolio"
+if len(sys.argv) > 1 and sys.argv[1] == "serve":
+    sys.argv.pop(1)
+    import server
+    server.main()
+else:
+    import gallery
+    sys.exit(gallery.main())
+' "$APP/scripts" "$@"
